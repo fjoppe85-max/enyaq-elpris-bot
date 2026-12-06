@@ -1,0 +1,21 @@
+name: Enyaq Elpris Bot
+
+on:
+  schedule:
+    # Kører kl. 12:15 UTC (13:15 dansk vintertid / 14:15 sommertid)
+    - cron: '15 12 * * *'
+  workflow_dispatch: # Giver dig en knap på GitHub til at teste manuelt
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Kør elpris-script
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python bot.py
