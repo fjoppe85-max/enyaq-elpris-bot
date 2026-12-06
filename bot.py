@@ -56,4 +56,62 @@ def get_cheapest_night_window(parsed_prices, target_date_str, hours_needed=3):
         "night_id": target_date_str,
         "weekday": WEEKDAYS_DA[target_dt.weekday()],
         "date_display": target_dt.strftime("%d-%m-%Y"),
-        "start_hour": best_start.strftime("%H:%
+        "start_hour": best_start.strftime("%H:%M"),
+        "avg_price": round(best_avg, 2),
+        "is_actual": best_is_actual,
+    }
+
+
+def main():
+    headers = {"User-Agent": "EnyaqChargeBot/1.0"}
+    resp = requests.get(URL, headers=headers, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+
+    parsed_prices = parse_days(data)
+
+    # Brug dansk tid, så datoerne altid passer
+    today = datetime.now(ZoneInfo("Europe/Copenhagen")).replace(tzinfo=None)
+    results = []
+    for offset in range(5):  # De næste 5 nætter
+        d_str = (today + timedelta(days=offset)).strftime("%Y-%m-%d")
+        res = get_cheapest_night_window(parsed_prices, d_str, hours_needed=3)
+        if res:
+            results.append(res)
+
+    if not results:
+        print("Ingen natteslots fundet.")
+        return
+
+    cheapest = min(results, key=lambda x: x["avg_price"])
+
+    lines = ["⚡ **Enyaq Lade-prognose (billigste 3 timer om natten – næste 5 dage)**\n"]
+    for r in results:
+        tag = "✅ Kendt pris" if r["is_actual"] else "🔮 Prognose"
+        star = " ⭐ **BILLIGST**" if r["night_id"] == cheapest["night_id"] else ""
+        lines.append(
+            f"• **{r['weekday']}** | {r['date_display']} | kl. {r['start_hour']} | "
+            f"**{r['avg_price']:.2f} kr./kWh** ({tag}){star}"
+        )
+
+    if cheapest["night_id"] == results[0]["night_id"]:
+        lines.append("\n👉 **Anbefaling:** Sæt laderen i til i nat!")
+    else:
+        diff = results[0]["avg_price"] - cheapest["avg_price"]
+        lines.append(
+            f"\n👉 **Anbefaling:** Vent! Du sparer ca. **{diff:.2f} kr./kWh** "
+            f"ved at vente til {cheapest['weekday'].lower()} d. {cheapest['date_display']} kl. {cheapest['start_hour']}."
+        )
+
+    message = "\n".join(lines)
+
+    if WEBHOOK_URL:
+        r = requests.post(WEBHOOK_URL, json={"content": message}, timeout=10)
+        print(f"Sendt til Discord (HTTP {r.status_code})")
+        r.raise_for_status()
+    else:
+        print("ADVARSEL: DISCORD_WEBHOOK_URL mangler. Besked:\n" + message)
+
+
+if __name__ == "__main__":
+    main()
