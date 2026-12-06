@@ -7,6 +7,8 @@ AREA = "DK1"  # DK1 (Vestdanmark) eller DK2 (Østdanmark)
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
 URL = f"https://elpriser.org/api/forecast?area={AREA}&mode=inkl_alt"
 
+WEEKDAYS_DA = ["Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag", "Søndag"]
+
 
 def parse_days(data):
     """Flader 'days'-strukturen ud til en liste af (datetime, pris, type)."""
@@ -51,7 +53,9 @@ def get_cheapest_night_window(parsed_prices, target_date_str, hours_needed=3):
             best_is_actual = all(x[2] == "actual" for x in window)
 
     return {
-        "date": target_date_str,
+        "night_id": target_date_str,
+        "weekday": WEEKDAYS_DA[best_start.weekday()],
+        "date_display": best_start.strftime("%d-%m-%Y"),
         "start_hour": best_start.strftime("%H:%M"),
         "avg_price": round(best_avg, 2),
         "is_actual": best_is_actual,
@@ -69,7 +73,7 @@ def main():
     # Brug dansk tid, så datoerne altid passer
     today = datetime.now(ZoneInfo("Europe/Copenhagen")).replace(tzinfo=None)
     results = []
-    for offset in range(3):  # I nat, i morgen nat, overmorgen nat
+    for offset in range(5):  # De næste 5 nætter
         d_str = (today + timedelta(days=offset)).strftime("%Y-%m-%d")
         res = get_cheapest_night_window(parsed_prices, d_str, hours_needed=3)
         if res:
@@ -80,24 +84,23 @@ def main():
         return
 
     cheapest = min(results, key=lambda x: x["avg_price"])
-    day_labels = ["I nat", "I morgen nat", "Overmorgen nat"]
 
-    lines = ["⚡ **Enyaq Lade-prognose (billigste 3 timer om natten)**\n"]
-    for i, r in enumerate(results):
+    lines = ["⚡ **Enyaq Lade-prognose (billigste 3 timer om natten – næste 5 dage)**\n"]
+    for r in results:
         tag = "✅ Kendt pris" if r["is_actual"] else "🔮 Prognose"
-        star = " ⭐ **BILLIGST**" if r["date"] == cheapest["date"] else ""
+        star = " ⭐ **BILLIGST**" if r["night_id"] == cheapest["night_id"] else ""
         lines.append(
-            f"• **{day_labels[i]}** ({r['date']} kl. {r['start_hour']}): "
+            f"• **{r['weekday']}** | {r['date_display']} | kl. {r['start_hour']} | "
             f"**{r['avg_price']:.2f} kr./kWh** ({tag}){star}"
         )
 
-    if cheapest["date"] == results[0]["date"]:
+    if cheapest["night_id"] == results[0]["night_id"]:
         lines.append("\n👉 **Anbefaling:** Sæt laderen i til i nat!")
     else:
         diff = results[0]["avg_price"] - cheapest["avg_price"]
         lines.append(
             f"\n👉 **Anbefaling:** Vent! Du sparer ca. **{diff:.2f} kr./kWh** "
-            f"ved at vente til {cheapest['date']}."
+            f"ved at vente til {cheapest['weekday'].lower()} d. {cheapest['date_display']} kl. {cheapest['start_hour']}."
         )
 
     message = "\n".join(lines)
